@@ -71,12 +71,68 @@ function matchID( facsURL, surfaceID, teiDocumentID ) {
     return ( idParts.length > 1 && idParts[1] === surfaceID && (idParts[0] === '' || idParts[0] === teiDocumentID) )
 }
 
-function generateTextPartials( surfaceID, teiDocumentID, textEls, resourceType ) {
+// Split resources are named `<base>-part-NN` (two or more digits). The base can
+// itself end in a number, e.g. `transcription-2-part-01` belongs to `transcription-2`.
+// Kept in step with partialLayerIDs in faircopy-cloud-2's publishing code.
+const PART_ID = /^(.+)-part-(\d{2,})$/
+
+// Maps text and sourceDoc xml:ids to the EditionCrafter layer their page partials
+// are shown under. Resources of the same type named `<base>-part-NN` share the
+// `<base>` layer. A group stays unmerged when its parts are not numbered 1 to N
+// without gaps, when its base is already an ID in the document or another group's
+// base, or when two of its resources cover the same page.
+export function partialLayerIDs( textEls, sourceDocEls ) {
+    const elements = [
+        ...Array.from(textEls).map( el => ({ el, type: 'text' }) ),
+        ...Array.from(sourceDocEls).map( el => ({ el, type: 'sourceDoc' }) )
+    ]
+    const ids = new Set( elements.map( ({ el }) => el.getAttribute('xml:id') ) )
+
+    const groups = new Map()
+    for( const { el, type } of elements ) {
+        const match = el.getAttribute('xml:id')?.match(PART_ID)
+        if( !match ) continue
+        const key = `${type}:${match[1]}`
+        if( !groups.has(key) ) groups.set(key, { base: match[1], type, members: [] })
+        groups.get(key).members.push(el)
+    }
+
+    const merged = [...groups.values()].filter( g => g.members.length > 1 )
+    const layers = new Map()
+    for( const { base, type, members } of merged ) {
+        const numbers = members
+            .map( el => Number(el.getAttribute('xml:id').match(PART_ID)[2]) )
+            .sort( (a, b) => a - b )
+        if( numbers.some( (n, i) => n !== i + 1 ) ) continue
+        if( ids.has(base) || merged.filter( g => g.base === base ).length > 1 ) continue
+
+        const pageTag = type === 'sourceDoc' ? 'surface' : 'pb'
+        const seen = new Set()
+        let overlap = false
+        for( const el of members ) {
+            const pages = new Set(
+                Array.from(el.getElementsByTagName(pageTag))
+                    .map( page => page.getAttribute('facs')?.split('#')[1] )
+                    .filter( page => !!page )
+            )
+            for( const page of pages ) {
+                if( seen.has(page) ) overlap = true
+                seen.add(page)
+            }
+        }
+        if( overlap ) continue
+
+        for( const el of members ) layers.set(el.getAttribute('xml:id'), base)
+    }
+    return layers
+}
+
+function generateTextPartials( surfaceID, teiDocumentID, textEls, resourceType, layers ) {
     const xmls = {}
     for( const textEl of textEls ) {
         const localID = textEl.getAttribute('xml:id')
         const xml = generateTextPartial( surfaceID, teiDocumentID, textEl, resourceType )
-        if( xml ) xmls[localID] = xml
+        if( xml ) xmls[layers.get(localID) ?? localID] = xml
     }
     return xmls
 }
@@ -221,7 +277,7 @@ function renderManifest( manifestLabel, baseURI, surfaces, thumbnailWidth, thumb
     return manifestJSON
 }
 
-function parseSurfaces(doc, teiDocumentID) {
+function parseSurfaces(doc, teiDocumentID, layers) {
     // gather resource elements
     const facsEl = doc.getElementsByTagName('facsimile')[0]
     if( !facsEl ) return null
@@ -242,8 +298,8 @@ function parseSurfaces(doc, teiDocumentID) {
         const width = parseInt(surfaceEl.getAttribute('lrx'))
         const height = parseInt(surfaceEl.getAttribute('lry'))
         const surface = { id, label, imageURL, width, height }
-        const textXMLs = generateTextPartials(id, teiDocumentID, textEls, 'text')
-        const sourceDocXMLs = generateTextPartials(id, teiDocumentID, sourceDocEls, 'sourceDoc')
+        const textXMLs = generateTextPartials(id, teiDocumentID, textEls, 'text', layers)
+        const sourceDocXMLs = generateTextPartials(id, teiDocumentID, sourceDocEls, 'sourceDoc', layers)
         surface.xmls = { ...textXMLs, ...sourceDocXMLs }
         surface.htmls = generateWebPartials(surface.xmls)
 
@@ -306,7 +362,8 @@ export function renderTEIDocument(xml, options) {
     const resources = renderResources( xmlDoc, htmlDoc )
 
     // render manifest and partials
-    const surfaces = parseSurfaces(xmlDoc, teiDocumentID)
+    const layers = partialLayerIDs( xmlDoc.getElementsByTagName('text'), xmlDoc.getElementsByTagName('sourceDoc') )
+    const surfaces = parseSurfaces(xmlDoc, teiDocumentID, layers)
     const documentURL = `${baseURL}/${teiDocumentID}`
     const validModes = surfaces ? [ 'reading', 'documentary' ] : [ 'reading' ]
 
@@ -319,6 +376,7 @@ export function renderTEIDocument(xml, options) {
         html,
         manifest,
         resources,
+        layers: Object.fromEntries(layers),
         validModes,
         surfaces
     }
