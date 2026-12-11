@@ -184,6 +184,13 @@ const onNotification = (data, workerData, postMessage) => {
         postMessage({ messageType: 'resources-updated', resources })
     } else if (notification === "document_processed") {
         // refresh the view so its processing status clears
+        const { resource_guid: resourceGUID, processing_warning: warning, name } = data
+        postMessage({ messageType: 'resources-updated', resources: [resourceGUID] })
+        if (warning) {
+            postMessage({ messageType: 'processing-warning', resourceGUID, name, warning })
+        }
+    } else if (notification === "document_progress") {
+        // refresh the view so its processing status text updates
         const { resource_guid: resourceGUID } = data
         postMessage({ messageType: 'resources-updated', resources: [resourceGUID] })
     }

@@ -274,14 +274,23 @@ function previewResource(resourceData) {
     const layers = {}
     let layerID
     const { childEntries } = resourceData
+    const members = {}
     for( const childEntry of childEntries ) {
         if( childEntry.type === 'text' || childEntry.type === 'sourceDoc') {
-            const {name, localID} = childEntry
-            const html = ecData.resources[localID].html
-            layers[localID] = { name, html }
+            // parts of a split resource are shown as one layer named after their base
+            const layer = ecData.layers[childEntry.localID] || childEntry.localID
+            if( !members[layer] ) members[layer] = []
+            members[layer].push(childEntry)
             // first layer found is default layerID
-            if( !layerID ) layerID = localID
+            if( !layerID ) layerID = layer
         }
+    }
+    for( const layer of Object.keys(members) ) {
+        const entries = members[layer].sort( (a, b) => a.localID.localeCompare(b.localID) )
+        const html = entries.map( entry => ecData.resources[entry.localID].html ).join('')
+        const { name, localID } = entries[0]
+        const layerName = layer === localID ? name : name.replace(/ \(pp?\. [^)]*\)$/, '')
+        layers[layer] = { name: layerName, html }
     }
     return { layers, layerID, ecData }
 }
@@ -430,7 +439,8 @@ export function projectArchive( msg, workerMethods, workerData ) {
                         const { ecData, layers, layerID } = previewResource(resp)
                         previewData.validModes = ecData.validModes
                         previewData.layers = layers
-                        previewData.layerID = previewData.layerID ? previewData.layerID : layerID
+                        const requestedLayer = previewData.layerID && (ecData.layers[previewData.layerID] || previewData.layerID)
+                        previewData.layerID = requestedLayer && layers[requestedLayer] ? requestedLayer : layerID
                         postMessage({ messageType: 'preview-resource', previewData, ecData })
                     }
                 })
