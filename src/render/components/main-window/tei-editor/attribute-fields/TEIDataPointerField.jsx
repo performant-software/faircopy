@@ -52,7 +52,7 @@ export default class TEIDataPointerField extends Component {
     if (prevProps.elementText !== elementText || prevProps.value !== value) {
       const newInputValue = value ? String(value) : "";
       this.setState({ inputValue: newInputValue });
-      if (reconciliationConfig?.active && newInputValue) {
+      if (reconciliationConfig?.active) {
         // re-run the API query automatically in case we clicked on a different element;
         // if the value is empty, rerun on the element text
         this.fetchReconciliationData(newInputValue || elementText);
@@ -97,10 +97,11 @@ export default class TEIDataPointerField extends Component {
       return;
     }
     // set input value on state and query reconciliation API, debounced 300ms
+    // fall back to element text if input is empty
     this.setState({ inputValue: newInputValue });
     if (this.fetchTimeout) clearTimeout(this.fetchTimeout);
     this.fetchTimeout = setTimeout(() => {
-      this.fetchReconciliationData(newInputValue);
+      this.fetchReconciliationData(newInputValue || this.props.elementText);
     }, 300);
   }
 
