@@ -13,10 +13,14 @@ class AuthServer {
         return JSON.parse(atob(tokenStr))
     }
 
-    start(serverUrl) {
+    async start(serverUrl) {
+        // set the login page URL right away: get-sso-url may be asked for it before the port is free
+        const callbackURL = `http://localhost:${this.port}/callback`
+        this.url = `${serverUrl}/faircopy_login?redirect=${encodeURIComponent(callbackURL)}`
+
+        // a new login attempt replaces any attempt still waiting on the port
+        await this.stop()
         return new Promise((resolve, reject) => {
-            const callbackURL = `http://localhost:${this.port}/callback`
-            this.url = `${serverUrl}/faircopy_login?redirect=${encodeURIComponent(callbackURL)}`
 
             this.server = http.createServer((req, res) => {
                 const url = new URL(req.url, `http://localhost:${this.port}`)
@@ -51,12 +55,19 @@ class AuthServer {
         })
     }
 
+    // resolves once the port is free
     stop() {
-        if (this.server) {
-            this.server.close()
-            this.server = null
-            console.log('Auth server stopped')
-        }
+        if (!this.server) return Promise.resolve()
+        const server = this.server
+        this.server = null
+        return new Promise((resolve) => {
+            server.close(() => {
+                console.log('Auth server stopped')
+                resolve()
+            })
+            // don't let an open browser connection hold the port
+            if (server.closeAllConnections) server.closeAllConnections()
+        })
     }
 
     waitForToken() {

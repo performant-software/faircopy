@@ -109,6 +109,13 @@ class RemoteProject {
                         }
                     }
                     break
+                case 'logged-out':
+                    {
+                        // a request failed because the user's token is no longer valid: refresh the
+                        // resource view so windows show the logged out state and the login button
+                        this.fairCopySession.requestResourceView()
+                    }
+                    break
                 case 'agent-updated':
                     {
                         const { xml, docID } = msg

@@ -1599,6 +1599,8 @@ export default class MainWindow extends Component {
               this.setState({ ...this.state, loginMode: false })
             }}
             ssoUrl={ssoURL}
+            userID={fairCopyProject.userID}
+            serverURL={serverURL}
             onLoggedIn={this.onLoggedIn}
           ></LoginDialog>
         )}

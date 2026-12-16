@@ -2,17 +2,45 @@ import { getResource, getResources } from "../model/cloud-api/resources"
 import { getProject, runAgent, publishCss } from "../model/cloud-api/projects"
 import { getAuthToken } from '../model/cloud-api/auth'
 import { getIDMap } from "../model/cloud-api/id-map"
-import { connectCable } from "../model/cloud-api/activity-cable"
+import { connectCable, disconnectCable } from "../model/cloud-api/activity-cable"
 import { getConfig, initConfig, checkInConfig, checkOutConfig } from "../model/cloud-api/config"
 import { getTeiDocument, publishTeiDocument } from "../model/cloud-api/tei-documents"
 import { abandonCheckout } from "../model/cloud-api/resource-management"
 import { getReconciliationManifest, queryReconciliationAPI } from "../model/cloud-api/reconciliation"
 
+// one ActionCable consumer per remote project worker
+let actionCable = null
+// the token we last reported as no longer valid, so that parallel failures report it once
+let reportedStaleToken = null
+
+// Log a failed request. If it cost us the token it was made with, tell the main process so
+// the UI can show that the user is logged out.
+function reportError(error, userID, serverURL, authToken, postMessage) {
+    console.log(error)
+    if (authToken && !getAuthToken(userID, serverURL) && reportedStaleToken !== authToken) {
+        reportedStaleToken = authToken
+        disconnectCable(actionCable)
+        actionCable = null
+        postMessage({ messageType: 'logged-out' })
+    }
+}
+
+function emptyResourceView(resourceView) {
+    return {
+        indexParentID: null,
+        parentEntry: null,
+        currentPage: 1,
+        rowsPerPage: resourceView.rowsPerPage,
+        totalRows: 0,
+        loading: false
+    }
+}
+
 function updateIDMap(userID, serverURL, authToken, projectID, postMessage) {
     getIDMap(userID, serverURL, authToken, projectID, (idMapData) => {
         postMessage({ messageType: 'id-map-update', idMapData })
     }, (error) => {
-        console.log(error)
+        reportError(error, userID, serverURL, authToken, postMessage)
     })
 }
 
@@ -36,26 +64,26 @@ function updateResourceView(userID, serverURL, projectID, resourceView, publishe
                     resourceView.parentEntry.status = teiDocData
                     postMessage({ messageType: 'resource-view-update', resourceView, remoteResources, published })
                 },
-                    (error) => console.log(error))
+                    (error) => {
+                        // show the resources without the parent's status rather than nothing
+                        postMessage({ messageType: 'resource-view-update', resourceView, remoteResources, published })
+                        reportError(error, userID, serverURL, authToken, postMessage)
+                    })
             } else {
                 // at the remote project root, update view
                 postMessage({ messageType: 'resource-view-update', resourceView, remoteResources, published })
             }
         },
             (error) => {
-                console.log(error)
+                // don't leave the view loading forever: show an empty list, back at the root if
+                // the failure logged the user out
+                const failedView = getAuthToken(userID, serverURL) ? { ...resourceView, loading: false } : emptyResourceView(resourceView)
+                postMessage({ messageType: 'resource-view-update', resourceView: failedView, remoteResources: [], published })
+                reportError(error, userID, serverURL, authToken, postMessage)
             })
     } else {
         // user is not logged in, remote list is empty
-        const emptyView = {
-            indexParentID: null,
-            parentEntry: null,
-            currentPage: 1,
-            rowsPerPage: resourceView.rowsPerPage,
-            totalRows: 0,
-            loading: false
-        }
-        postMessage({ messageType: 'resource-view-update', resourceView: emptyView, remoteResources: [] })
+        postMessage({ messageType: 'resource-view-update', resourceView: emptyResourceView(resourceView), remoteResources: [] })
     }
 }
 
@@ -66,7 +94,7 @@ function onPublishTeiDocument(userID, serverURL, projectID, teiDoc, authToken, p
         postMessage({ messageType: 'resources-updated', published: true })
     },
         (error) => {
-            console.log(error)
+            reportError(error, userID, serverURL, authToken, postMessage)
         })
 }
 
@@ -75,7 +103,7 @@ function onPublishCss(userID, serverURL, projectID, authToken, postMessage) {
         postMessage({ messageType: 'project-info-update', projectInfo })
     },
         (error) => {
-            console.log(error)
+            reportError(error, userID, serverURL, authToken, postMessage)
         })
 }
 
@@ -85,6 +113,7 @@ function onRunAgent(userID, serverURL, projectID, authToken, fileContents, docID
     },
         (error) => {
             postMessage({ messageType: 'agent-failed', error })
+            reportError(error, userID, serverURL, authToken, postMessage)
         })
 }
 function onGetReconciliationManifest(endpoint, requestID, postMessage) {
@@ -109,7 +138,7 @@ function updateProjectInfo(userID, serverURL, authToken, projectID, postMessage)
         postMessage({ messageType: 'project-info-update', projectInfo })
     },
         (error) => {
-            console.log(error)
+            reportError(error, userID, serverURL, authToken, postMessage)
         })
 }
 
@@ -118,7 +147,7 @@ function updateConfig(userID, serverURL, authToken, projectID, postMessage) {
         postMessage({ messageType: 'config-update', config, configLastAction })
     },
         (error) => {
-            console.log(error)
+            reportError(error, userID, serverURL, authToken, postMessage)
         })
 }
 
@@ -129,7 +158,7 @@ function checkInFairCopyConfig(userID, serverURL, projectID, fairCopyConfig, fir
 
     const onFail = (error) => {
         postMessage({ messageType: 'config-check-out-result', status: error })
-        console.log(error)
+        reportError(error, userID, serverURL, authToken, postMessage)
     }
 
     if (firstAction) {
@@ -146,7 +175,7 @@ function checkOutFairCopyConfig(userID, serverURL, projectID, authToken, postMes
 
     const onFail = (error) => {
         postMessage({ messageType: 'config-check-out-result', status: error })
-        console.log(error)
+        reportError(error, userID, serverURL, authToken, postMessage)
     }
 
     checkOutConfig(projectID, userID, serverURL, authToken, onSuccess, onFail)
@@ -169,7 +198,7 @@ function getParentResource(userID, serverURL, authToken, resourceEntry, content,
             lastAction: null
         }
         postMessage({ messageType: 'got-parent', resourceEntry, parentEntry, content, xmlID })
-        console.log(errorMessage)
+        reportError(errorMessage, userID, serverURL, authToken, postMessage)
     })
 }
 
@@ -203,7 +232,8 @@ export function remoteProject(msg, workerMethods, workerData) {
             updateProjectInfo(userID, serverURL, authToken, projectID, postMessage)
             updateConfig(userID, serverURL, authToken, projectID, postMessage)
             updateIDMap(userID, serverURL, authToken, projectID, postMessage)
-            connectCable(projectID, serverURL, authToken, (data) => onNotification(data, workerData, postMessage))
+            disconnectCable(actionCable)
+            actionCable = connectCable(projectID, serverURL, authToken, (data) => onNotification(data, workerData, postMessage))
             break
         case 'get-resource':
             {
@@ -212,7 +242,7 @@ export function remoteProject(msg, workerMethods, workerData) {
                     const { resourceEntry, parentEntry, content } = response
                     postMessage({ messageType: 'resource-data', resourceEntry, parentEntry, content, xmlID })
                 }, (errorMessage) => {
-                    console.log(errorMessage)
+                    reportError(errorMessage, userID, serverURL, authToken, postMessage)
                 })
             }
             break
@@ -242,7 +272,7 @@ export function remoteProject(msg, workerMethods, workerData) {
             abandonCheckout(userID, serverURL, authToken, projectID, resource, () => {
                 postMessage({ messageType: 'resources-updated', resources: [resource] })
             }, (errorMessage) => {
-                console.log(errorMessage)
+                reportError(errorMessage, userID, serverURL, authToken, postMessage)
             })
             break
         case 'check-abandoned':
@@ -253,7 +283,7 @@ export function remoteProject(msg, workerMethods, workerData) {
                     const { remoteResources } = resourceData
                     postMessage({ messageType: 'process-abandoned', localResources, remoteResources })
                 }, (errorMessage) => {
-                    console.log(errorMessage)
+                    reportError(errorMessage, userID, serverURL, authToken, postMessage)
                 })
             }
             break
@@ -276,6 +306,8 @@ export function remoteProject(msg, workerMethods, workerData) {
             updateProjectInfo(userID, serverURL, authToken, projectID, postMessage)
             break
         case 'close':
+            disconnectCable(actionCable)
+            actionCable = null
             close()
             break
         default:

@@ -34,13 +34,15 @@ export default class LoginPanel extends Component {
             }
 
             const onFail = (error) => {
-                this.setState({...this.state, errorMessage: error})
+                this.setState({...this.state, errorMessage: error, waiting: false})
             }
 
             login(this.state.ssoUrl, onSuccess, onFail)
 
+            // keep the server URL as entered: a retry logs in to it again. The login page URL
+            // is only for the "Open Link" button.
             window.fairCopy.getSsoUrl().then((result) => {
-                this.setState({ ...this.state, waiting: true, ssoUrl: result })
+                this.setState({ ...this.state, waiting: true, authUrl: result })
             })
         }
 
@@ -81,9 +83,9 @@ export default class LoginPanel extends Component {
                         </li>
                     </ul>
                 )}
-                { this.state.ssoUrl && this.state.waiting && (
+                { this.state.authUrl && this.state.waiting && (
                     <Typography variant="body2">If your browser did not open automatically, please click the link below to open the login page:
-                        <Button onClick={() => fairCopy.ipcSend('openWebpage', this.state.ssoUrl)} variant='contained'>Open Link</Button>
+                        <Button onClick={() => fairCopy.ipcSend('openWebpage', this.state.authUrl)} variant='contained'>Open Link</Button>
                     </Typography>
                 )}
                 { this.state.errorMessage && (

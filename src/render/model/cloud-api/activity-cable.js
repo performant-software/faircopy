@@ -1,8 +1,11 @@
 import { createConsumer } from '@rails/actioncable';
 
+// Returns the consumer; call disconnectCable() on it before connecting again, so that a
+// consumer holding an old token doesn't keep reconnecting.
 export function connectCable(projectID, serverURL, authToken, onNotification ) {
+    if( !authToken ) return null
     const wsURL = getWebSocketURL(serverURL)
-    const actionCable = createConsumer(`${wsURL}/api/cable?token=${authToken}`)
+    const actionCable = createConsumer(`${wsURL}/api/cable?token=${encodeURIComponent(authToken)}`)
     actionCable.subscriptions.create(
         {
           channel: 'NotificationChannel',
@@ -14,6 +17,11 @@ export function connectCable(projectID, serverURL, authToken, onNotification ) {
           }
         }
     )
+    return actionCable
+}
+
+export function disconnectCable( actionCable ) {
+    if( actionCable ) actionCable.disconnect()
 }
 
 function getWebSocketURL( serverURL ) {

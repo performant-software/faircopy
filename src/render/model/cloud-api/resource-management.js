@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 import { authConfig } from './auth'
-import { standardErrorHandler } from './error-handler';
+import { standardErrorHandler, handleUnauthorized, errorMessage } from './error-handler';
 
 export function checkInResources(userID, serverURL, authToken, projectID, resources, message, onSuccess, onFail) {
    
@@ -71,7 +71,7 @@ export async function checkInResourceBatches(userID, serverURL, authToken, proje
     }
 }
 
-export function checkOutResources(serverURL, authToken, projectID, resourceIDs) {
+export function checkOutResources(userID, serverURL, authToken, projectID, resourceIDs) {
    
     const resourceObjs = resourceIDs.map( (resourceID) => {
         return {
@@ -101,11 +101,8 @@ export function checkOutResources(serverURL, authToken, projectID, resourceIDs) 
                 }
             },
             (errorResponse) => {
-                if( errorResponse && errorResponse.message ) {
-                    reject(errorResponse.message)        
-                } else {
-                    reject("Unable to connect to server.")
-                }
+                handleUnauthorized(userID, serverURL, errorResponse)
+                reject(errorMessage(errorResponse))
             }
         )
     })

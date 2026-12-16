@@ -82,42 +82,45 @@ async function checkOut( userID, serverURL, projectID, resourceEntries, zip, pos
     const authToken = getAuthToken( userID, serverURL )
     const resources = {}
 
-    // create a list of resource IDs include child resources
-    const resourceIDs = []
-    for( const resourceEntry of resourceEntries ) {
-        const { id: resourceID, type } = resourceEntry
-        if( type === 'teidoc' ) {
-            const resourceData = await getResourcesAsync( userID, serverURL, authToken, projectID, resourceEntry, 1)
-            for( const resource of resourceData.remoteResources ) {
-                if( resource.type !== 'header' ) resourceIDs.push(resource.id)
-            }
-        }
-        resourceIDs.push(resourceID)
+    if( !authToken ) {
+        postMessage({ messageType: 'check-out-results', resources, error: "User not logged in." })
+        return
     }
 
-    if( authToken ) {
-        try {
-            const resourceStates = await checkOutResources( serverURL, authToken, projectID, resourceIDs )
-            
-            // get the contents for each resource and add them to the project 
-            for( const resourceState of resourceStates ) {
-                const { resource_guid: resourceID, state } = resourceState
-                const { resourceEntry, parentEntry, content } = await getResourceAsync( userID, serverURL, authToken, resourceID )
-
-                if( state === 'success') {
-                    resources[resourceEntry.id] = { state, resourceEntry, parentEntry, content }
-                    writeUTF8( resourceEntry.id, content, zip )    
-                } else {
-                    resources[resourceID] = { state, resourceEntry }
+    try {
+        // create a list of resource IDs include child resources
+        const resourceIDs = []
+        for( const resourceEntry of resourceEntries ) {
+            const { id: resourceID, type } = resourceEntry
+            if( type === 'teidoc' ) {
+                const resourceData = await getResourcesAsync( userID, serverURL, authToken, projectID, resourceEntry, 1)
+                for( const resource of resourceData.remoteResources ) {
+                    if( resource.type !== 'header' ) resourceIDs.push(resource.id)
                 }
             }
-            postMessage({ messageType: 'check-out-results', resources, error: null })
+            resourceIDs.push(resourceID)
+        }
 
-        } catch (e) {
-            postMessage({ messageType: 'check-out-results', resources, error: e.errorMessage })
-        }          
-    } else {
-        postMessage({ messageType: 'check-out-results', resources, error: "User not logged in." })
+        const resourceStates = await checkOutResources( userID, serverURL, authToken, projectID, resourceIDs )
+        
+        // get the contents for each resource and add them to the project 
+        for( const resourceState of resourceStates ) {
+            const { resource_guid: resourceID, state } = resourceState
+            const { resourceEntry, parentEntry, content } = await getResourceAsync( userID, serverURL, authToken, resourceID )
+
+            if( state === 'success') {
+                resources[resourceEntry.id] = { state, resourceEntry, parentEntry, content }
+                writeUTF8( resourceEntry.id, content, zip )    
+            } else {
+                resources[resourceID] = { state, resourceEntry }
+            }
+        }
+        postMessage({ messageType: 'check-out-results', resources, error: null })
+
+    } catch (e) {
+        // the helpers reject with an Error or a plain message string
+        const error = (typeof e === 'string' ? e : e?.message) || "Unable to check out resources."
+        postMessage({ messageType: 'check-out-results', resources, error })
     }
 }
 

@@ -1,7 +1,7 @@
 import axios from 'axios'
 
 import { authConfig } from './auth'
-import { standardErrorHandler } from './error-handler'
+import { standardErrorHandler, handleUnauthorized, errorMessage } from './error-handler'
 import { getUserOrganizations } from './auth'
 
 const MAX_AGENT_POLLS = 1000        // Maximum number of status requests for a single AGENT request
@@ -40,7 +40,7 @@ export function getProject(userID, projectID, serverURL, authToken, onSuccess, o
 function createProjectInfo(userID, serverURL, project) {
     const { id, name, description, project_users, custom_css, organization_id, draft_custom_css } = project
 
-    const orgs = getUserOrganizations(userID, serverURL)
+    const orgs = getUserOrganizations(userID, serverURL) || []
 
     const projectInfo = {
         projectID: id,
@@ -85,49 +85,49 @@ export function publishCss(userID, projectID, serverURL, authToken, onSuccess, o
 export async function runAgent(userID, serverURL, projectID, authToken, fileContents, onSuccess, onFail) {
     const runAgentURL = `${serverURL}/api/agents/run`
 
+    // any failed request ends the run: stop polling and report it once
+    const fail = (error) => {
+        handleUnauthorized(userID, serverURL, error)
+        onFail(errorMessage(error))
+    }
+
+    let run_id
     try {
         const performResp = await axios.post(runAgentURL, { tei: fileContents, projectID, serverURL, authToken }, authConfig(authToken))
-        const { run_id } = performResp.data
-        const statusURL = `${serverURL}/api/agents/status/${run_id}`
-        let attempts = 0
+        run_id = performResp.data.run_id
+    } catch (error) {
+        return fail(error)
+    }
 
-        // We will poll until completed or failed
-        const goodStatus = ['RUNNING', 'COMPLETED']
-        while (attempts < MAX_AGENT_POLLS) {
+    const statusURL = `${serverURL}/api/agents/status/${run_id}`
+    const goodStatus = ['RUNNING', 'COMPLETED']
+
+    // We will poll until completed or failed
+    for (let attempts = 0; attempts < MAX_AGENT_POLLS; attempts++) {
+        let status
+        try {
+            const statusResp = await axios.get(statusURL, authConfig(authToken))
+            status = statusResp.data.status
+        } catch (error) {
+            return fail(error)
+        }
+
+        if (!goodStatus.includes(status)) {
+            return onFail(status)
+        }
+
+        if (status === 'COMPLETED') {
+            const retrieveURL = `${serverURL}/api/agents/retrieve/${run_id}`
             try {
-                const statusResp = await axios.get(statusURL, authConfig(authToken))
-
-                const { status } = statusResp.data
-
-                if (!goodStatus.includes(status)) {
-                    return onFail(status)
-                }
-
-                if (status === 'COMPLETED') {
-                    const retrieveURL = `${serverURL}/api/agents/retrieve/${run_id}`
-
-                    try {
-                        const retrieveResp = await axios.get(retrieveURL, authConfig(authToken))
-
-                        const updatedContents = retrieveResp.data
-                        onSuccess(updatedContents)
-                        return
-
-                    } catch (error) {
-                        onFail(error)
-                    }
-
-                }
-
-                attempts++
-                if (attempts < MAX_AGENT_POLLS) {
-                    await new Promise(resolve => setTimeout(resolve, AGENT_POLL_INTERVAL)) // Wait before next attempt
-                }
+                const retrieveResp = await axios.get(retrieveURL, authConfig(authToken))
+                return onSuccess(retrieveResp.data)
             } catch (error) {
-                onFail(error)
+                return fail(error)
             }
         }
-    } catch (error) {
-        onFail(error)
+
+        await new Promise(resolve => setTimeout(resolve, AGENT_POLL_INTERVAL)) // Wait before next attempt
     }
+
+    onFail('Timed out waiting for the agent to finish.')
 }
