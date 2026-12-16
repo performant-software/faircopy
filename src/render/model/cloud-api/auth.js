@@ -25,6 +25,9 @@ export function login(ssoUrl, onSuccess, onFail) {
 export function logout(userID, serverURL) {
     const authTokensJSON = localStorage.getItem('authTokens')
     const authTokens = authTokensJSON ? JSON.parse(localStorage.getItem('authTokens')) : {}
+    // nothing to remove: don't write. authTokens is one value shared by every window, and a
+    // window whose copy is out of date would overwrite a token another window just stored.
+    if (!authTokens[`${userID} ${serverURL}`]) return
     authTokens[`${userID} ${serverURL}`] = null
     localStorage.setItem('authTokens', JSON.stringify(authTokens))
 }
