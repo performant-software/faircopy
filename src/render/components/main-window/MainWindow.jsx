@@ -343,6 +343,13 @@ export default class MainWindow extends Component {
     }))
   }
 
+  onProcessingWarning = (e, { name, warning }) => {
+    const message = name ? `"${name}" finished processing: ${warning}` : warning
+    this.setState((prevState) => ({
+      agentNotifications: [...prevState.agentNotifications, { id: uuidv4(), message, severity: 'warning' }],
+    }))
+  }
+
   onMarkAbandoned = (e, resources) => {
     this.setState((prevState) => ({
       ...prevState,
@@ -425,6 +432,7 @@ export default class MainWindow extends Component {
       this.onPublishResource
     )
     fairCopy.ipcRegisterCallback('markAbandoned', this.onMarkAbandoned)
+    fairCopy.ipcRegisterCallback('processingWarning', this.onProcessingWarning)
     fairCopy.ipcRegisterCallback(
       'abandonedResourcesData',
       this.onReceiveAbandonedResourcesData
@@ -461,6 +469,7 @@ export default class MainWindow extends Component {
       this.onPublishResource
     )
     fairCopy.ipcRemoveListener('markAbandoned', this.onMarkAbandoned)
+    fairCopy.ipcRemoveListener('processingWarning', this.onProcessingWarning)
     fairCopy.ipcRemoveListener(
       'abandonedResourcesData',
       this.onReceiveAbandonedResourcesData

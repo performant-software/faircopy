@@ -120,6 +120,7 @@ export async function runAgent(userID, serverURL, projectID, authToken, fileCont
         }
         return onFail('Automated workflow timed out.')
     } catch (error) {
-        return onFail(error)
+        // prefer the server's explanation if available
+        return onFail(error?.response?.data?.error || error)
     }
 }

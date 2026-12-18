@@ -84,6 +84,12 @@ class RemoteProject {
                         this.fairCopySession.requestResourceView(published)
                     }
                     break
+                case 'processing-warning':
+                    {
+                        const { name, warning } = msg
+                        this.fairCopySession.fairCopyApplication.sendToMainWindow('processingWarning', { name, warning })
+                    }
+                    break
                 case 'process-abandoned':
                     {
                         const { fairCopyApplication, projectStore } = this.fairCopySession
