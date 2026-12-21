@@ -300,7 +300,11 @@ class FairCopySession {
                     if (indexParentID) {
                         // filter doesn't act on teidoc views
                         resourceIndex.push(localResource)
-                    } else if (!nameFilter || localResource.name.includes(nameFilter)) {
+                    } else if (
+                        !nameFilter || 
+                        localResource.name.toLowerCase().includes(nameFilter?.toLowerCase()) ||
+                        localResource.localID.toLowerCase().includes(nameFilter?.toLowerCase())
+                    ) {
                         resourceIndex.push(localResource)
                     }
                 }

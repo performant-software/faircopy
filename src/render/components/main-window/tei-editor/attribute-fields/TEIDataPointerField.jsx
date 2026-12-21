@@ -9,7 +9,7 @@ const fairCopy = window.fairCopy;
 export default class TEIDataPointerField extends Component {
   constructor(props) {
     super(props);
-    const { elementText, maxOccurs, value } = props;
+    const { maxOccurs, value } = props;
 
     let initialValidState = { error: false, errorMessage: "", errorValues: [] };
     if (value && value !== "") {
@@ -20,7 +20,7 @@ export default class TEIDataPointerField extends Component {
       ...initialValidState,
       reconciliationOptions: [],
       loading: false,
-      inputValue: value ? String(value) : (elementText || ""),
+      inputValue: value ? String(value) : "",
     };
 
     this.requestID = uuidv4();
@@ -50,11 +50,12 @@ export default class TEIDataPointerField extends Component {
 
     // ensure re-render updates input value appropriately
     if (prevProps.elementText !== elementText || prevProps.value !== value) {
-      const newInputValue = value ? String(value) : (elementText || "");
+      const newInputValue = value ? String(value) : "";
       this.setState({ inputValue: newInputValue });
-      if (reconciliationConfig?.active && newInputValue) {
-        // re-run the API query automatically in case we clicked on a different element
-        this.fetchReconciliationData(newInputValue);
+      if (reconciliationConfig?.active) {
+        // re-run the API query automatically in case we clicked on a different element;
+        // if the value is empty, rerun on the element text
+        this.fetchReconciliationData(newInputValue || elementText);
       }
     }
   }
@@ -96,12 +97,16 @@ export default class TEIDataPointerField extends Component {
       return;
     }
     // set input value on state and query reconciliation API, debounced 300ms
+    // fall back to element text if input is empty
     this.setState({ inputValue: newInputValue });
     if (this.fetchTimeout) clearTimeout(this.fetchTimeout);
     this.fetchTimeout = setTimeout(() => {
-      this.fetchReconciliationData(newInputValue);
+      this.fetchReconciliationData(newInputValue || this.props.elementText);
     }, 300);
   }
+
+  //when using the reconciliation API, override MUI's default filtering
+  filterOptionsOverride = (options) => (options);
 
   validateValues(values) {
     let error = false;
@@ -201,6 +206,7 @@ export default class TEIDataPointerField extends Component {
       <Autocomplete
         key={isReconciliation ? "reconciliation-single" : "xml-single"}
         freeSolo
+        filterOptions={isReconciliation ? this.filterOptionsOverride : undefined}
         value={value || ""}
         options={options}
         onInputChange={isReconciliation ? this.onInputChange : undefined}
