@@ -293,7 +293,7 @@ export default class ResourceBrowser extends Component {
                     </Tooltip>
                   )}
                   {teiDoc.status?.is_processing && (
-                    <Tooltip title="Document is currently being processed" arrow>
+                    <Tooltip title={teiDoc.status.processing_status || "Document is currently being processed"} arrow>
                       <StatusChip label="Processing" icon={<Autorenew />} size="small" color="default" />
                     </Tooltip>
                   )}
@@ -469,7 +469,7 @@ export default class ResourceBrowser extends Component {
           { remoteProject && !teiDoc && 
           <TableCell {...cellProps} align="center">
             { processing ?
-              <Tooltip title="Processing">{inlineRingSpinner('dark')}</Tooltip>
+              <Tooltip title={resource.status?.processing_status || "Processing"}>{inlineRingSpinner('dark')}</Tooltip>
             : icon && 
               <Tooltip title={label}>
                 { typeof icon === "string" ?
@@ -483,7 +483,7 @@ export default class ResourceBrowser extends Component {
           { teiDoc &&
             <TableCell {...cellProps} >
               { processing ?
-                <Tooltip title="Processing">{inlineRingSpinner('dark')}</Tooltip>
+                <Tooltip title={resource.status?.processing_status || "Processing"}>{inlineRingSpinner('dark')}</Tooltip>
               : <i aria-label={getResourceIconLabel(type)} className={`${resourceIcon} ${iconClass} fa-lg`}></i>
               }
             </TableCell>
