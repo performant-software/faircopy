@@ -115,6 +115,12 @@ class RemoteProject {
                         }
                     }
                     break
+                case 'auth-changed':
+                    {
+                        // the worker reopened the project before it could see a new login's token
+                        this.fairCopySession.reopenProject()
+                    }
+                    break
                 case 'agent-updated':
                     {
                         const { xml, docID } = msg

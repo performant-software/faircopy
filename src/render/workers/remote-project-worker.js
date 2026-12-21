@@ -8,6 +8,27 @@ import { getTeiDocument, publishTeiDocument } from "../model/cloud-api/tei-docum
 import { abandonCheckout } from "../model/cloud-api/resource-management"
 import { getReconciliationManifest, queryReconciliationAPI } from "../model/cloud-api/reconciliation"
 
+// the token the project was last opened with: null if it was opened without one
+let openedWithToken = null
+let storageListenerInstalled = false
+
+// The main window stores the token when the user logs in, then asks for the project to be
+// reopened. Its localStorage write reaches this window at no fixed time relative to that
+// request, so the reopen can run before this window can see the token. If it did, reopen
+// again when the token arrives.
+function installAuthTokenListener(workerData, postMessage) {
+    if (storageListenerInstalled) return
+    storageListenerInstalled = true
+    const { userID, serverURL } = workerData
+
+    window.addEventListener('storage', (event) => {
+        if (event.key !== 'authTokens') return
+        if (!openedWithToken && getAuthToken(userID, serverURL)) {
+            postMessage({ messageType: 'auth-changed' })
+        }
+    })
+}
+
 function updateIDMap(userID, serverURL, authToken, projectID, postMessage) {
     getIDMap(userID, serverURL, authToken, projectID, (idMapData) => {
         postMessage({ messageType: 'id-map-update', idMapData })
@@ -208,9 +229,17 @@ export function remoteProject(msg, workerMethods, workerData) {
     const { postMessage, close } = workerMethods
     const { userID, serverURL, projectID } = workerData
     const authToken = getAuthToken(userID, serverURL)
+    installAuthTokenListener(workerData, postMessage)
 
     switch (messageType) {
         case 'open':
+            // already open with this token: a login can ask for a reopen twice, once from the
+            // main window and once from the storage listener
+            if (authToken && authToken === openedWithToken) break
+            openedWithToken = authToken
+            // without a token there is nothing to load, and the requests would fail with 401s,
+            // whose logout could overwrite a token the main window has just stored
+            if (!authToken) break
             updateProjectInfo(userID, serverURL, authToken, projectID, postMessage)
             updateConfig(userID, serverURL, authToken, projectID, postMessage)
             updateIDMap(userID, serverURL, authToken, projectID, postMessage)
