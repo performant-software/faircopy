@@ -205,7 +205,7 @@ export default class TEIDataPointerField extends Component {
     return (
       <Autocomplete
         key={isReconciliation ? "reconciliation-single" : "xml-single"}
-        freeSolo={!isReconciliation}
+        freeSolo
         filterOptions={isReconciliation ? this.filterOptionsOverride : undefined}
         value={value || ""}
         options={options}
@@ -297,7 +297,7 @@ export default class TEIDataPointerField extends Component {
     return (
       <Autocomplete
         key={isReconciliation ? "reconciliation-multi" : "local-multi"}
-        freeSolo={!isReconciliation}
+        freeSolo
         multiple
         disableClearable
         value={selectedOptions}
