@@ -2,6 +2,15 @@
 
 The release notes list the improvements and bug fixes included in each new version of the software.
 
+## Version 1.3.1
+
+This is a bug fixes release that addresses the following issues.
+
+### Bug Fixes
+
+* Escaping labels and IDs from imports (#687)
+* Fix potential state management issues with FCS authentication (#692)
+
 
 ## Version 1.3.0
 
